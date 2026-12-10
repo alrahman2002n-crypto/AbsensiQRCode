@@ -158,19 +158,32 @@ function getSpreadsheet_() {
       // Spreadsheet tidak ditemukan, akan dibuat ulang oleh setupDatabase()
     }
   }
+  var activeSs = SpreadsheetApp.getActiveSpreadsheet();
+  if (activeSs) {
+    props.setProperty(APP_CONFIG.PROP_SS_ID, activeSs.getId());
+    return activeSs;
+  }
   return setupDatabase(true);
 }
 
 /**
- * Fungsi setupDatabase(): Membuat spreadsheet baru beserta seluruh sheet,
- * header kolom, format tabel, dan data awal secara otomatis (satu kali klik).
+ * Fungsi setupDatabase():
+ * - Jika dijalankan dari Extensions -> Apps Script di dalam Google Sheets (container-bound),
+ *   seluruh sheet otomatis dibuat di spreadsheet yang sedang dibuka tersebut.
+ * - Jika dijalankan sebagai proyek Apps Script standalone, otomatis membuat file
+ *   Spreadsheet baru bernama 'Database_Absensi_QR_Sekolah' di Google Drive Anda.
  */
 function setupDatabase(silentReturn) {
   var props = PropertiesService.getScriptProperties();
   var existingId = props.getProperty(APP_CONFIG.PROP_SS_ID);
   var ss = null;
 
-  if (existingId) {
+  // 1. Prioritaskan spreadsheet yang sedang aktif (jika container-bound)
+  var activeSs = SpreadsheetApp.getActiveSpreadsheet();
+  if (activeSs) {
+    ss = activeSs;
+    props.setProperty(APP_CONFIG.PROP_SS_ID, ss.getId());
+  } else if (existingId) {
     try {
       ss = SpreadsheetApp.openById(existingId);
     } catch (e) {
@@ -178,6 +191,7 @@ function setupDatabase(silentReturn) {
     }
   }
 
+  // 2. Jika belum ada spreadsheet sama sekali (standalone), buat file baru
   if (!ss) {
     ss = SpreadsheetApp.create('Database_Absensi_QR_Sekolah');
     props.setProperty(APP_CONFIG.PROP_SS_ID, ss.getId());
@@ -209,7 +223,15 @@ function setupDatabase(silentReturn) {
   }
 
   seedInitialData_(ss);
+  SpreadsheetApp.flush();
   clearReferenceCache_();
+
+  var createdNames = ss.getSheets().map(function(s) { return s.getName(); });
+  Logger.log('=== SETUP DATABASE BERHASIL ===');
+  Logger.log('Nama Spreadsheet : ' + ss.getName());
+  Logger.log('ID Spreadsheet   : ' + ss.getId());
+  Logger.log('URL Spreadsheet  : ' + ss.getUrl());
+  Logger.log('Sheet Tersedia   : ' + createdNames.join(', '));
 
   if (silentReturn) {
     return ss;
@@ -218,8 +240,18 @@ function setupDatabase(silentReturn) {
     success: true,
     spreadsheetId: ss.getId(),
     spreadsheetUrl: ss.getUrl(),
+    sheets: createdNames,
     message: 'Database Google Sheets berhasil disiapkan beserta seluruh sheet dan data awal.'
   };
+}
+
+/**
+ * Jalankan fungsi ini jika sebelumnya Anda pernah membuat spreadsheet lalu menghapusnya
+ * dan ingin memaksa pembuatan file Spreadsheet baru dari awal.
+ */
+function resetDatabaseSpreadsheet() {
+  PropertiesService.getScriptProperties().deleteProperty(APP_CONFIG.PROP_SS_ID);
+  return setupDatabase(false);
 }
 
 function seedInitialData_(ss) {
@@ -992,6 +1024,7 @@ function getDashboardData(token) {
 
   var todayAbs = absRows.filter(function(r) { return formatDateCell_(r[1]) === today; });
   var counts = { hadir: 0, terlambat: 0, izin: 0, sakit: 0, tidakHadir: 0, belumPulang: 0 };
+  var pendingCheckout = [];
 
   todayAbs.forEach(function(r) {
     if (r[14] === 'Hadir') counts.hadir++;
@@ -1001,7 +1034,44 @@ function getDashboardData(token) {
     else if (r[14] === 'Tidak Hadir') counts.tidakHadir++;
     if ((r[14] === 'Hadir' || r[14] === 'Terlambat') && r[16] === 'Belum Absen Pulang') {
       counts.belumPulang++;
+      pendingCheckout.push({
+        idAbsensi: r[0], namaSiswa: r[4], namaKelas: r[6], mataPelajaran: r[8], waktuMasuk: r[13]
+      });
     }
+  });
+
+  // Persentase per kelas
+  var byClass = classes.map(function(c) {
+    var kName = c[2];
+    var recs = todayAbs.filter(function(r) { return r[6] === kName; });
+    var present = recs.filter(function(r) { return r[14] === 'Hadir' || r[14] === 'Terlambat'; }).length;
+    var totalK = recs.length || students.filter(function(s) { return s.kelas === kName; }).length;
+    return { kelas: kName, total: totalK, hadir: present, persen: recs.length ? Math.round((present / recs.length) * 100) : 0 };
+  });
+
+  // Per mata pelajaran
+  var subjMap = {};
+  todayAbs.forEach(function(r) {
+    var mp = r[8];
+    if (!subjMap[mp]) subjMap[mp] = { mapel: mp, hadir: 0, tidakHadir: 0 };
+    if (r[14] === 'Hadir' || r[14] === 'Terlambat') subjMap[mp].hadir++;
+    else subjMap[mp].tidakHadir++;
+  });
+  var bySubject = Object.keys(subjMap).map(function(k) { return subjMap[k]; });
+
+  // Tren mingguan (7 tanggal terakhir)
+  var dateMap = {};
+  absRows.forEach(function(r) {
+    var d = formatDateCell_(r[1]);
+    if (!d) return;
+    if (!dateMap[d]) dateMap[d] = { total: 0, hadir: 0 };
+    dateMap[d].total++;
+    if (r[14] === 'Hadir' || r[14] === 'Terlambat') dateMap[d].hadir++;
+  });
+  var sortedDates = Object.keys(dateMap).sort().slice(-7);
+  var weeklyTrend = sortedDates.map(function(d) {
+    var v = dateMap[d];
+    return { tanggal: d, hadir: v.hadir, persen: v.total ? Math.round((v.hadir / v.total) * 100) : 0 };
   });
 
   return {
@@ -1015,10 +1085,14 @@ function getDashboardData(token) {
       sesiHariIni: schedulesToday.length
     },
     counts: counts,
+    byClass: byClass,
+    bySubject: bySubject,
+    weeklyTrend: weeklyTrend,
     schedulesToday: schedulesToday,
+    pendingCheckout: pendingCheckout.slice(0, 6),
     recentScans: todayAbs.slice(-10).reverse().map(function(r) {
       return {
-        namaSiswa: r[4], kelas: r[6], mapel: r[8],
+        nis: String(r[3]), namaSiswa: r[4], kelas: r[6], mapel: r[8],
         waktuMasuk: r[13], statusMasuk: r[14],
         waktuPulang: r[15], statusPulang: r[16], statusAkhir: r[17]
       };
@@ -1258,17 +1332,246 @@ function getReportData(token, filters) {
     if (f.endDate && tgl > f.endDate) return false;
     if (f.kelas && r[6] !== f.kelas) return false;
     if (f.mapel && r[8] !== f.mapel) return false;
+    if (f.guru && r[10] !== f.guru) return false;
+    if (f.siswaId && r[2] !== f.siswaId) return false;
     if (f.status && r[17] !== f.status) return false;
     return true;
   }).map(function(r) {
     return {
-      idAbsensi: r[0], tanggal: formatDateCell_(r[1]), nis: String(r[3]),
+      idAbsensi: r[0], tanggal: formatDateCell_(r[1]), idSiswa: r[2], nis: String(r[3]),
       namaSiswa: r[4], kelas: r[6], mapel: r[8], namaGuru: r[10],
       waktuMasuk: r[13], statusMasuk: r[14], waktuPulang: r[15],
       statusPulang: r[16], statusAkhir: r[17], keterangan: r[18]
     };
   });
-  return { success: true, settings: getSettingsCached_(), records: filtered };
+  var page = Number(f.page || 1);
+  var pageSize = Number(f.pageSize || 500);
+  var start = (page - 1) * pageSize;
+  return {
+    success: true,
+    settings: getSettingsCached_(),
+    total: filtered.length,
+    records: filtered.slice(start, start + pageSize)
+  };
+}
+
+/**
+ * CRUD GURU, KELAS, MAPEL, JADWAL, PENGGUNA, LOG & BULK SISWA
+ */
+function saveTeacher(token, obj) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var ss = getSpreadsheet_();
+  var sh = ss.getSheetByName(SHEETS.GURU);
+  var id = obj.idGuru || ('GRU-' + new Date().getTime());
+  var row = [id, obj.nip, obj.namaGuru, obj.email || '', obj.nomorHp || '', hashPassword_('guru123'), '', obj.status || 'Aktif'];
+  var data = sh.getDataRange().getValues();
+  var updated = false;
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === id) {
+      row[5] = data[i][5];
+      sh.getRange(i + 1, 1, 1, 8).setValues([row]);
+      updated = true;
+      break;
+    }
+  }
+  if (!updated) sh.appendRow(row);
+  logActivity_(user.nama, 'SIMPAN_GURU', obj.namaGuru, 'Web App');
+  return { success: true, idGuru: id };
+}
+
+function deleteTeacher(token, idGuru) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.GURU);
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === idGuru) {
+      sh.deleteRow(i + 1);
+      logActivity_(user.nama, 'HAPUS_GURU', data[i][2], 'Web App');
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'Guru tidak ditemukan.' };
+}
+
+function saveClass(token, obj) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var ss = getSpreadsheet_();
+  var sh = ss.getSheetByName(SHEETS.KELAS);
+  var settings = getSettingsCached_();
+  var id = obj.idKelas || ('KLS-' + new Date().getTime());
+  var row = [id, obj.tingkat, obj.namaKelas, obj.waliKelas || '', obj.tahunPelajaran || settings.tahunPelajaran, obj.status || 'Aktif'];
+  var data = sh.getDataRange().getValues();
+  var updated = false;
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === id) {
+      sh.getRange(i + 1, 1, 1, 6).setValues([row]);
+      updated = true;
+      break;
+    }
+  }
+  if (!updated) sh.appendRow(row);
+  clearReferenceCache_();
+  logActivity_(user.nama, 'SIMPAN_KELAS', obj.namaKelas, 'Web App');
+  return { success: true, idKelas: id };
+}
+
+function deleteClass(token, idKelas) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.KELAS);
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === idKelas) {
+      sh.deleteRow(i + 1);
+      clearReferenceCache_();
+      logActivity_(user.nama, 'HAPUS_KELAS', data[i][2], 'Web App');
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'Kelas tidak ditemukan.' };
+}
+
+function saveSubject(token, obj) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.MAPEL);
+  var id = obj.idMapel || ('MPL-' + new Date().getTime());
+  var row = [id, String(obj.kodeMapel || '').toUpperCase(), obj.namaMapel, Number(obj.kkm || 75), obj.status || 'Aktif'];
+  var data = sh.getDataRange().getValues();
+  var updated = false;
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === id) {
+      sh.getRange(i + 1, 1, 1, 5).setValues([row]);
+      updated = true;
+      break;
+    }
+  }
+  if (!updated) sh.appendRow(row);
+  clearReferenceCache_();
+  logActivity_(user.nama, 'SIMPAN_MAPEL', obj.namaMapel, 'Web App');
+  return { success: true, idMapel: id };
+}
+
+function deleteSubject(token, idMapel) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.MAPEL);
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === idMapel) {
+      sh.deleteRow(i + 1);
+      clearReferenceCache_();
+      logActivity_(user.nama, 'HAPUS_MAPEL', data[i][2], 'Web App');
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'Mapel tidak ditemukan.' };
+}
+
+function deleteSchedule(token, idJadwal) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.JADWAL);
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === idJadwal) {
+      sh.deleteRow(i + 1);
+      clearReferenceCache_();
+      logActivity_(user.nama, 'HAPUS_JADWAL', idJadwal, 'Web App');
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'Jadwal tidak ditemukan.' };
+}
+
+function regenerateBulkQr(token) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.SISWA);
+  var data = sh.getDataRange().getValues();
+  var count = 0;
+  for (var i = 1; i < data.length; i++) {
+    data[i][12] = generateQrToken_(data[i][0]);
+    count++;
+  }
+  if (count > 0) sh.getRange(2, 1, data.length - 1, 14).setValues(data.slice(1));
+  clearReferenceCache_();
+  logActivity_(user.nama, 'GENERATE_QR_MASSAL', count + ' token QR siswa diperbarui', 'Web App');
+  return { success: true, count: count };
+}
+
+function importStudentsBatch(token, rows) {
+  var user = requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.SISWA);
+  var out = [];
+  (rows || []).forEach(function(r, idx) {
+    var nis = String(r.NIS || r.nis || '').trim();
+    var nama = String(r['Nama Siswa'] || r.namaSiswa || r.Nama || '').trim();
+    var kelas = String(r.Kelas || r.kelas || 'VII A').trim();
+    if (!nis || !nama) return;
+    var id = 'SIS-' + new Date().getTime() + '-' + idx;
+    out.push([
+      id, nis, String(r.NISN || r.nisn || ''), nama,
+      String(r['Jenis Kelamin'] || r.jenisKelamin || 'L'), '', '', kelas, '', '',
+      String(r['Nomor HP Orang Tua'] || r.hpOrangTua || ''), '', generateQrToken_(id), 'Aktif'
+    ]);
+  });
+  if (out.length > 0) sh.getRange(sh.getLastRow() + 1, 1, out.length, 14).setValues(out);
+  clearReferenceCache_();
+  logActivity_(user.nama, 'IMPORT_SISWA', 'Mengimpor ' + out.length + ' siswa', 'Web App');
+  return { success: true, imported: out.length };
+}
+
+function getUsers(token) {
+  requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  return {
+    success: true,
+    users: getSheetRows_(SHEETS.PENGGUNA).map(function(r) {
+      return { idPengguna: r[0], username: r[1], namaPengguna: r[3], role: r[4], idGuru: r[5], status: r[6] };
+    })
+  };
+}
+
+function saveUser(token, obj) {
+  var user = requireRole_(token, ['Super Admin']);
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.PENGGUNA);
+  var id = obj.idPengguna || ('USR-' + new Date().getTime());
+  var data = sh.getDataRange().getValues();
+  var updated = false;
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === id) {
+      var passHash = obj.password ? hashPassword_(obj.password) : data[i][2];
+      sh.getRange(i + 1, 1, 1, 7).setValues([[id, obj.username, passHash, obj.namaPengguna, obj.role, obj.idGuru || '', obj.status || 'Aktif']]);
+      updated = true;
+      break;
+    }
+  }
+  if (!updated) {
+    sh.appendRow([id, obj.username, hashPassword_(obj.password || '123456'), obj.namaPengguna, obj.role, obj.idGuru || '', obj.status || 'Aktif']);
+  }
+  logActivity_(user.nama, 'SIMPAN_PENGGUNA', obj.username + ' (' + obj.role + ')', 'Web App');
+  return { success: true };
+}
+
+function deleteUser(token, idPengguna) {
+  var user = requireRole_(token, ['Super Admin']);
+  if (user.idPengguna === idPengguna) return { success: false, message: 'Tidak dapat menghapus akun yang sedang login.' };
+  var sh = getSpreadsheet_().getSheetByName(SHEETS.PENGGUNA);
+  var data = sh.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === idPengguna) {
+      sh.deleteRow(i + 1);
+      logActivity_(user.nama, 'HAPUS_PENGGUNA', data[i][1], 'Web App');
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'Pengguna tidak ditemukan.' };
+}
+
+function getLogs(token) {
+  requireRole_(token, ['Super Admin', 'Admin Sekolah']);
+  var rows = getSheetRows_(SHEETS.LOG).slice(-80).reverse();
+  return {
+    success: true,
+    logs: rows.map(function(r) {
+      return { idLog: r[0], waktu: String(r[1]), pengguna: r[2], aktivitas: r[3], keterangan: r[4], deviceInfo: r[5] };
+    })
+  };
 }
 
 /**
@@ -1296,6 +1599,11 @@ function runScheduledMonthlyRecap() {
   var tz = getSettingsCached_().zonaWaktu || 'Asia/Jakarta';
   var ym = Utilities.formatDate(new Date(), tz, 'yyyy-MM');
   return generateMonthlyRecap(ym);
+}
+
+function generateMonthlyRecapForClient(token, yearMonth) {
+  requireRole_(token, ['Super Admin', 'Admin Sekolah', 'Guru', 'Kepala Sekolah']);
+  return generateMonthlyRecap(yearMonth);
 }
 
 function generateMonthlyRecap(yearMonth) {
@@ -1331,19 +1639,27 @@ function generateMonthlyRecap(yearMonth) {
   });
 
   var out = [];
+  var objects = [];
   Object.keys(map).forEach(function(sid) {
     var b = map[sid];
     var hadirCount = b.lengkap + b.terlambat + b.tidakLengkap + b.dispensasi;
-    var pct = b.total > 0 ? Math.round((hadirCount / b.total) * 100) + '%' : '0%';
+    var pctNum = b.total > 0 ? Math.round((hadirCount / b.total) * 100) : 0;
     out.push([
       'RKP-' + yearMonth + '-' + sid, yearMonth, sid, b.student.nis, b.student.namaSiswa,
       b.student.kelas, b.total, b.lengkap, b.terlambat, b.tidakLengkap,
-      b.izin, b.sakit, b.dispensasi, b.tidakHadir, pct, nowStr
+      b.izin, b.sakit, b.dispensasi, b.tidakHadir, pctNum + '%', nowStr
     ]);
+    objects.push({
+      idRekap: 'RKP-' + yearMonth + '-' + sid, bulan: yearMonth, nis: b.student.nis,
+      namaSiswa: b.student.namaSiswa, namaKelas: b.student.kelas, totalSesi: b.total,
+      hadirLengkap: b.lengkap, terlambat: b.terlambat, hadirTidakLengkap: b.tidakLengkap,
+      izin: b.izin, sakit: b.sakit, dispensasi: b.dispensasi, tidakHadir: b.tidakHadir,
+      persentaseKehadiran: pctNum
+    });
   });
 
   if (out.length > 0) {
     shRekap.getRange(shRekap.getLastRow() + 1, 1, out.length, 16).setValues(out);
   }
-  return { success: true, month: yearMonth, rowsWritten: out.length };
+  return { success: true, month: yearMonth, rowsWritten: out.length, rows: objects };
 }

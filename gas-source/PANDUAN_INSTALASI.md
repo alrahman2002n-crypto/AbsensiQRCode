@@ -14,9 +14,10 @@
 5. Tempelkan masing-masing source code sesuai file yang tersedia.
 
 ## 2. Inisialisasi Database Otomatis (`setupDatabase`)
-1. Pada toolbar editor Apps Script, pilih fungsi **`setupDatabase`** di dropdown fungsi.
-2. Klik **Run** dan berikan izin akses Google Sheets & Script Properties.
-3. Sistem secara otomatis membuat Google Spreadsheet bernama **`Database_Absensi_QR_Sekolah`** lengkap dengan 10 sheet (`Pengaturan`, `Siswa`, `Guru`, `Kelas`, `Mata Pelajaran`, `Jadwal Pelajaran`, `Absensi`, `Log Aktivitas`, `Pengguna`, `Rekap Bulanan`) beserta header kolom dan data awal.
+1. Anda boleh memasang skrip langsung dari dalam Google Sheets (**Extensions -> Apps Script**) agar sheet dibuat di spreadsheet aktif tersebut, **atau** membuat proyek standalone di `script.google.com`.
+2. Pada toolbar editor Apps Script, pilih fungsi **`setupDatabase`** di dropdown fungsi, lalu klik **Run** dan berikan izin akses.
+3. Sistem secara otomatis menyiapkan seluruh 10 sheet (`Pengaturan`, `Siswa`, `Guru`, `Kelas`, `Mata Pelajaran`, `Jadwal Pelajaran`, `Absensi`, `Log Aktivitas`, `Pengguna`, `Rekap Bulanan`) beserta header kolom dan data awal.
+4. Jika menggunakan proyek standalone, lihat **Execution Log** setelah `setupDatabase` selesai untuk melihat **URL Spreadsheet** (`Database_Absensi_QR_Sekolah`) di Google Drive Anda. Jika file sebelumnya terhapus dan ingin membuat spreadsheet baru lagi, jalankan fungsi `resetDatabaseSpreadsheet`.
 
 ## 3. Deploy Web App
 1. Klik **Deploy** -> **New deployment**.

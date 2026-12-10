@@ -26,6 +26,13 @@ export async function apiFetch<T = Record<string, unknown>>(
   }
 
   const resp = await fetch(url, { ...options, headers });
+  const contentType = resp.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return {
+      success: false,
+      message: `Server mengembalikan respons non-JSON (HTTP ${resp.status}). Pastikan backend API /api aktif.`,
+    } as T;
+  }
   const data = await resp.json();
   if (!resp.ok && data && typeof data.success === 'boolean') {
     return data as T;

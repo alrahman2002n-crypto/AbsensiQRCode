@@ -27,9 +27,11 @@ import type {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.join(__dirname, 'data');
-const DB_PATH = path.join(DATA_DIR, 'database.json');
-const PORT = 3000;
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const DATA_DIR = IS_VERCEL ? '/tmp' : path.join(__dirname, 'data');
+const DB_PATH = path.join(DATA_DIR, IS_VERCEL ? 'siakad_absenqr_db.json' : 'database.json');
+const PORT = Number(process.env.PORT || 3000);
+const TOKEN_SECRET = process.env.APP_SESSION_SECRET || 'SIAKAD_ABSENQR_SESSION_KEY_2026';
 
 interface StoredUser extends PenggunaAccount {
   passwordHash: string;
@@ -68,9 +70,32 @@ function withLock<T>(fn: () => Promise<T> | T): Promise<T> {
   });
 }
 
-// In-memory session store (equivalent to GAS CacheService)
-const sessionStore = new Map<string, AuthUser>();
+// Session revocation set + stateless HMAC token helpers (works across Vercel serverless cold starts)
+const revokedTokens = new Set<string>();
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+
+function createSignedToken(user: AuthUser): string {
+  const payloadB64 = Buffer.from(JSON.stringify(user), 'utf-8').toString('base64url');
+  const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(payloadB64).digest('base64url');
+  return `${payloadB64}.${sig}`;
+}
+
+function verifySignedToken(token: string): AuthUser | undefined {
+  if (!token || revokedTokens.has(token)) return undefined;
+  const parts = token.split('.');
+  if (parts.length !== 2) return undefined;
+  const [payloadB64, sig] = parts;
+  const expected = crypto.createHmac('sha256', TOKEN_SECRET).update(payloadB64).digest('base64url');
+  if (sig.length !== expected.length) return undefined;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return undefined;
+  try {
+    const user = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf-8')) as AuthUser;
+    if (!user || Date.now() > user.expiresAt) return undefined;
+    return user;
+  } catch {
+    return undefined;
+  }
+}
 
 function getJakartaNowParts(): { dateStr: string; timeStr: string; hhmm: string; dayName: string } {
   const now = new Date();
@@ -151,7 +176,7 @@ function seedDatabase(forceReset = false): DatabaseSchema {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
 
-  const secretKey = crypto.randomBytes(24).toString('hex');
+  const secretKey = process.env.APP_SESSION_SECRET || 'SIAKAD_ABSENQR_HASH_SALT_2026';
   const { dateStr, dayName, timeStr } = getJakartaNowParts();
 
   const pengaturan: Pengaturan = {
@@ -770,8 +795,8 @@ function authMiddleware(allowedRoles?: UserRole[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : (req.query.token as string) || '';
-    const user = token ? sessionStore.get(token) : undefined;
-    if (!user || Date.now() > user.expiresAt) {
+    const user = verifySignedToken(token);
+    if (!user) {
       res.status(401).json({ success: false, message: 'Sesi berakhir atau tidak valid. Silakan login kembali.' });
       return;
     }
@@ -784,7 +809,7 @@ function authMiddleware(allowedRoles?: UserRole[]) {
   };
 }
 
-async function startServer() {
+export function createExpressApp() {
   seedDatabase(false);
   const app = express();
   app.use(express.json({ limit: '5mb' }));
@@ -812,7 +837,6 @@ async function startServer() {
       return;
     }
 
-    const token = crypto.randomBytes(24).toString('hex');
     const authUser: AuthUser = {
       idPengguna: found.idPengguna,
       username: found.username,
@@ -821,7 +845,7 @@ async function startServer() {
       idGuru: found.idGuru,
       expiresAt: Date.now() + SESSION_TTL_MS,
     };
-    sessionStore.set(token, authUser);
+    const token = createSignedToken(authUser);
     appendLog(db, `${found.namaPengguna} (${found.role})`, 'LOGIN', 'Berhasil masuk ke sistem', req.headers['user-agent'] || 'Browser');
     saveDatabase(db);
 
@@ -831,7 +855,7 @@ async function startServer() {
   app.post('/api/auth/logout', authMiddleware(), (req: AuthedRequest, res: Response) => {
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    if (token) sessionStore.delete(token);
+    if (token) revokedTokens.add(token);
     res.json({ success: true });
   });
 
@@ -1861,6 +1885,11 @@ async function startServer() {
     res.json({ success: true, files });
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createExpressApp();
   const httpServer = http.createServer(app);
 
   // ==================== VITE / STATIC SERVING ====================
@@ -1887,4 +1916,7 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!IS_VERCEL) {
+  startServer();
+}
+

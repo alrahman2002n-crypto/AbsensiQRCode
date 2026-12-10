@@ -1006,6 +1006,22 @@
   ],
   "logAktivitas": [
     {
+      "idLog": "LOG-1796866023292-679",
+      "waktu": "2026-12-10 08:27:03",
+      "pengguna": "Administrator Sistem (Super Admin)",
+      "aktivitas": "LOGIN",
+      "keterangan": "Berhasil masuk ke sistem",
+      "deviceInfo": "node"
+    },
+    {
+      "idLog": "LOG-1796866014114-436",
+      "waktu": "2026-12-10 08:26:54",
+      "pengguna": "admin",
+      "aktivitas": "LOGIN_GAGAL",
+      "keterangan": "Password tidak sesuai",
+      "deviceInfo": "node"
+    },
+    {
       "idLog": "LOG-1796809022021-850",
       "waktu": "2026-12-09 16:37:02",
       "pengguna": "Administrator Sistem",
