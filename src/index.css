@@ -1,0 +1,52 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-sans: 'DM Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .print-cr80-sheet {
+    display: grid !important;
+    grid-template-columns: repeat(2, 85.6mm);
+    gap: 6mm;
+    justify-content: center;
+    padding: 8mm;
+  }
+  .print-cr80-card {
+    width: 85.6mm !important;
+    height: 54mm !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    border: 0.3mm dashed #94a3b8 !important;
+  }
+  .print-a4-report {
+    width: 100% !important;
+    padding: 10mm !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

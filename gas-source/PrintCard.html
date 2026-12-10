@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cetak Kartu Absensi Siswa (CR80)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    @page { size: A4 portrait; margin: 8mm; }
+    .cr80-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 85.6mm);
+      gap: 6mm;
+      justify-content: center;
+    }
+    .cr80-card {
+      width: 85.6mm;
+      height: 54mm;
+      border: 0.35mm dashed #94a3b8;
+      border-radius: 3mm;
+      overflow: hidden;
+      background: #ffffff;
+      page-break-inside: avoid;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    @media print { .no-print { display: none !important; } }
+  </style>
+</head>
+<body class="bg-slate-100 p-6">
+  <div class="no-print max-w-4xl mx-auto mb-6 flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200">
+    <div>
+      <h1 class="text-lg font-bold text-slate-900">Pratinjau Cetak Kartu Absensi Siswa (CR80 · 85,6 x 54 mm)</h1>
+      <p class="text-xs text-slate-500">Garis putus-putus menandakan batas potong kartu pada kertas A4.</p>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="downloadPdf()" class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700">Download PDF</button>
+      <button onclick="window.print()" class="px-4 py-2 bg-[#0F294A] text-white text-sm font-medium rounded-lg hover:bg-slate-800">Cetak Kartu</button>
+    </div>
+  </div>
+
+  <div id="printArea" class="cr80-grid"></div>
+
+  <script>
+    var TOKEN = "<?= token ?>";
+    var KELAS_ID = "<?= kelasId ?>";
+    var SISWA_IDS = "<?= siswaIds ?>";
+
+    google.script.run.withSuccessHandler(function(bundle) {
+      google.script.run.withSuccessHandler(function(res) {
+        var rows = res.rows || [];
+        if (SISWA_IDS) {
+          var allowed = SISWA_IDS.split(',');
+          rows = rows.filter(function(s) { return allowed.indexOf(s.idSiswa) > -1; });
+        }
+        renderCards(rows, bundle.settings);
+      }).getStudentsPaginated(TOKEN, { kelas: KELAS_ID, page: 1, pageSize: 500 });
+    }).getMasterBundle(TOKEN);
+
+    function renderCards(students, settings) {
+      var container = document.getElementById('printArea');
+      container.innerHTML = '';
+      students.forEach(function(s, idx) {
+        var card = document.createElement('div');
+        card.className = 'cr80-card';
+        card.innerHTML =
+          '<div class="bg-[#0F294A] text-white px-3 py-1.5 flex items-center justify-between">' +
+            '<div>' +
+              '<div class="text-[8px] uppercase tracking-wider text-emerald-300 font-semibold">KARTU ABSENSI SISWA</div>' +
+              '<div class="text-[10px] font-bold leading-tight">' + (settings.namaSekolah || 'Sekolah Nusantara') + '</div>' +
+            '</div>' +
+            '<div class="text-[8px] font-mono bg-white/10 px-1.5 py-0.5 rounded">' + (settings.tahunPelajaran || '2026/2027') + '</div>' +
+          '</div>' +
+          '<div class="px-3 py-2 flex items-center justify-between gap-2 flex-1">' +
+            '<div class="flex items-center gap-2 min-w-0">' +
+              '<div class="w-12 h-14 rounded border border-slate-300 bg-slate-100 flex items-center justify-center text-[9px] font-bold text-slate-500 overflow-hidden shrink-0">' +
+                (s.fotoSiswa ? '<img src="' + s.fotoSiswa + '" class="w-full h-full object-cover"/>' : s.namaSiswa.substring(0,2).toUpperCase()) +
+              '</div>' +
+              '<div class="min-w-0">' +
+                '<div class="text-[11px] font-bold text-slate-900 truncate">' + s.namaSiswa + '</div>' +
+                '<div class="text-[9px] text-slate-600 font-mono">NIS: ' + s.nis + '</div>' +
+                '<div class="text-[9px] text-slate-600 font-mono">NISN: ' + s.nisn + '</div>' +
+                '<div class="text-[9px] font-semibold text-emerald-700 mt-0.5">Kelas ' + s.kelas + '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div id="qr-' + idx + '" class="p-1 bg-white border border-slate-200 rounded shrink-0"></div>' +
+          '</div>' +
+          '<div class="bg-emerald-600 h-1.5 w-full"></div>';
+        container.appendChild(card);
+
+        new QRCode(document.getElementById('qr-' + idx), {
+          text: s.tokenQr,
+          width: 64,
+          height: 64,
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      });
+    }
+
+    function downloadPdf() {
+      var el = document.getElementById('printArea');
+      html2pdf().set({
+        margin: 8,
+        filename: 'Kartu_Absensi_Siswa_CR80.pdf',
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      }).from(el).save();
+    }
+  </script>
+</body>
+</html>

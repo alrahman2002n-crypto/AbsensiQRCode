@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>Laporan Kehadiran Siswa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    @media print { .no-print { display: none !important; } }
+  </style>
+</head>
+<body class="bg-slate-100 p-6 text-slate-900">
+  <div class="no-print max-w-6xl mx-auto mb-4 flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200">
+    <h1 class="text-base font-bold">Pratinjau Cetak Laporan Absensi Siswa</h1>
+    <div class="flex gap-2">
+      <button onclick="downloadPdf()" class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg">Download PDF</button>
+      <button onclick="window.print()" class="px-4 py-2 bg-[#0F294A] text-white text-sm font-medium rounded-lg">Cetak Laporan</button>
+    </div>
+  </div>
+
+  <div id="reportSheet" class="max-w-6xl mx-auto bg-white p-8 rounded-xl border border-slate-200">
+    <div class="border-b-2 border-slate-900 pb-4 mb-6 flex items-center justify-between">
+      <div>
+        <h2 id="schoolName" class="text-xl font-bold uppercase tracking-wide">SEKOLAH</h2>
+        <p id="schoolAddress" class="text-xs text-slate-600 mt-0.5"></p>
+        <p id="schoolMeta" class="text-xs text-slate-500 mt-0.5"></p>
+      </div>
+      <div class="text-right">
+        <div class="text-sm font-bold text-[#0F294A]">LAPORAN KEHADIRAN SISWA</div>
+        <div id="printDate" class="text-xs text-slate-500 mt-1"></div>
+      </div>
+    </div>
+
+    <table class="w-full text-xs border-collapse border border-slate-300">
+      <thead class="bg-slate-100">
+        <tr>
+          <th class="border border-slate-300 px-2 py-2 text-left">No</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">Tanggal</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">NIS</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">Nama Siswa</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">Kelas</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">Mata Pelajaran</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">Scan Masuk</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">Scan Pulang</th>
+          <th class="border border-slate-300 px-2 py-2 text-left">Status Akhir</th>
+        </tr>
+      </thead>
+      <tbody id="reportBody"></tbody>
+    </table>
+
+    <div class="mt-10 flex justify-end">
+      <div class="text-xs text-center w-64">
+        <div>Mengetahui, Kepala Sekolah</div>
+        <div class="h-16"></div>
+        <div id="kepsekName" class="font-bold underline"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var TOKEN = "<?= token ?>";
+    var FILTER = JSON.parse("<?= filterJson ?>".replace(/&quot;/g, '"') || '{}');
+
+    google.script.run.withSuccessHandler(function(res) {
+      var s = res.settings || {};
+      document.getElementById('schoolName').textContent = s.namaSekolah || 'Sekolah';
+      document.getElementById('schoolAddress').textContent = s.alamat || '';
+      document.getElementById('schoolMeta').textContent = 'NPSN: ' + (s.npsn || '-') + ' · Tahun Pelajaran ' + (s.tahunPelajaran || '-') + ' · Semester ' + (s.semester || '-');
+      document.getElementById('kepsekName').textContent = s.kepalaSekolah || '-';
+      document.getElementById('printDate').textContent = 'Dicetak pada: ' + new Date().toLocaleDateString('id-ID');
+
+      var tbody = document.getElementById('reportBody');
+      tbody.innerHTML = '';
+      (res.records || []).forEach(function(r, idx) {
+        var tr = document.createElement('tr');
+        tr.innerHTML =
+          '<td class="border border-slate-300 px-2 py-1.5">' + (idx + 1) + '</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5 font-mono">' + r.tanggal + '</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5 font-mono">' + r.nis + '</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5 font-medium">' + r.namaSiswa + '</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5">' + r.kelas + '</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5">' + r.mapel + '</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5 font-mono">' + r.waktuMasuk + ' (' + r.statusMasuk + ')</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5 font-mono">' + r.waktuPulang + ' (' + r.statusPulang + ')</td>' +
+          '<td class="border border-slate-300 px-2 py-1.5 font-semibold">' + r.statusAkhir + '</td>';
+        tbody.appendChild(tr);
+      });
+    }).getReportData(TOKEN, FILTER);
+
+    function downloadPdf() {
+      html2pdf().set({
+        margin: 10,
+        filename: 'Laporan_Kehadiran_Siswa.pdf',
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+      }).from(document.getElementById('reportSheet')).save();
+    }
+  </script>
+</body>
+</html>

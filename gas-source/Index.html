@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>SIAKAD AbsenQR — Sistem Informasi Absensi Siswa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <?!= include('CSS'); ?>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen flex">
+  <!-- Sidebar -->
+  <aside id="sidebar" class="w-64 bg-[#0F294A] text-slate-100 shrink-0 hidden lg:flex flex-col border-r border-slate-800">
+    <div class="p-5 border-b border-white/10">
+      <div class="text-lg font-bold tracking-tight">SIAKAD AbsenQR</div>
+      <div id="sidebarSchool" class="text-xs text-slate-300 mt-0.5 truncate">Sistem Absensi QR</div>
+    </div>
+    <nav class="flex-1 p-3 space-y-1 text-sm overflow-y-auto">
+      <button onclick="navigate('dashboard')" data-nav="dashboard" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Dashboard</button>
+      <div class="pt-3 pb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Absensi Pelajaran</div>
+      <button onclick="navigate('absensi')" data-nav="absensi" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Absensi Masuk &amp; Pulang</button>
+      <button onclick="navigate('monitoring')" data-nav="monitoring" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Monitoring Real-Time</button>
+      <div class="pt-3 pb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Data Master</div>
+      <button onclick="navigate('siswa')" data-nav="siswa" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Data Siswa</button>
+      <button onclick="navigate('jadwal')" data-nav="jadwal" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Jadwal Pelajaran</button>
+      <button onclick="navigate('kartu')" data-nav="kartu" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Kartu Siswa (CR80)</button>
+      <button onclick="navigate('laporan')" data-nav="laporan" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Laporan &amp; Ekspor</button>
+      <button onclick="navigate('pengaturan')" data-nav="pengaturan" class="sidebar-link w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left hover:bg-white/10">Pengaturan Sistem</button>
+    </nav>
+    <div class="p-4 border-t border-white/10 text-xs">
+      <div id="userDisplay" class="font-semibold">Pengguna</div>
+      <div id="roleDisplay" class="text-emerald-400 mt-0.5">Role</div>
+      <button onclick="doLogout()" class="mt-3 w-full py-1.5 px-3 bg-white/10 hover:bg-white/20 rounded-md text-xs font-medium">Keluar</button>
+    </div>
+  </aside>
+
+  <!-- Main Wrapper -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <button onclick="toggleMobileSidebar()" class="lg:hidden px-2.5 py-1.5 border border-slate-300 dark:border-slate-700 rounded-lg text-xs">Menu</button>
+        <h1 id="pageTitle" class="text-lg font-bold">Dashboard Kehadiran</h1>
+      </div>
+      <div class="flex items-center gap-3">
+        <button onclick="syncOfflineNow()" id="offlineBadge" class="hidden px-3 py-1.5 bg-amber-100 text-amber-800 rounded-lg text-xs font-semibold">Sinkronkan Antrean Offline</button>
+        <button onclick="toggleDark()" class="px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium">Mode Gelap</button>
+      </div>
+    </header>
+
+    <main id="mainContent" class="flex-1 p-6 overflow-y-auto space-y-6">
+      <!-- Views rendered dynamically by JavaScript.html -->
+      <section id="view-dashboard" class="space-y-6"></section>
+      <section id="view-absensi" class="hidden space-y-6"></section>
+      <section id="view-monitoring" class="hidden space-y-6"></section>
+      <section id="view-siswa" class="hidden space-y-6"></section>
+      <section id="view-jadwal" class="hidden space-y-6"></section>
+      <section id="view-kartu" class="hidden space-y-6"></section>
+      <section id="view-laporan" class="hidden space-y-6"></section>
+      <section id="view-pengaturan" class="hidden space-y-6"></section>
+    </main>
+  </div>
+
+  <script>
+    var TOKEN = "<?= token ?>";
+    var APP_URL = "<?= appUrl ?>";
+    var CURRENT_USER = JSON.parse("<?= userJson ?>".replace(/&quot;/g, '"'));
+    var INITIAL_PAGE = "<?= initialPage ?>";
+  </script>
+  <?!= include('JavaScript'); ?>
+</body>
+</html>

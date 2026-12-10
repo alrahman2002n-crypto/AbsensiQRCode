@@ -1,0 +1,6 @@
+{
+  "name": "SIAKAD AbsenQR — Sistem Informasi Absensi Siswa Berbasis QR Code",
+  "description": "Sistem Informasi Absensi Siswa Berbasis QR Code dua kali per jam pelajaran (Absensi Masuk & Absensi Pulang) dengan Google Apps Script, Google Sheets, Kartu CR80, Monitoring Real-Time, dan Laporan PDF/Excel.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
